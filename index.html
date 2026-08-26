@@ -1067,9 +1067,16 @@ function setSyncStatus(s, msg) {
 
 // 登入過期：清掉本機登入狀態、回到登入畫面（重入旗標避免並發請求重複跳窗）
 let isHandlingAuth = false;
-function handleAuthExpired() {
+async function handleAuthExpired() {
   if (isHandlingAuth) return;
   isHandlingAuth = true;
+  // 先等 2 秒再驗證一次：伺服器整理資料的瞬間可能誤回「過期」，單次誤判不該把人踢出去
+  try {
+    await new Promise(r => setTimeout(r, 2000));
+    const res = await fetchWithTimeout(API_URL + '?token=' + encodeURIComponent(getToken()), { cache: 'no-store' }, 45000);
+    const data = await res.json();
+    if (Array.isArray(data)) { isHandlingAuth = false; return; }   // 通行證其實有效：虛驚一場，不登出
+  } catch (e) { isHandlingAuth = false; return; }                  // 網路問題：不登出，等下一輪自然恢復
   clearSession();
   alert('登入已過期，請重新登入');
   if (typeof showLogin === 'function') showLogin();
