@@ -2226,7 +2226,8 @@ async function doLogin() {
   errEl.textContent = '';
   btn.disabled = true; btn.textContent = '登入中…';
   try {
-    const res = await fetchWithTimeout(API_URL, { method:'POST', body: JSON.stringify({ action:'login', username:u, password:p, remember:remember }) }, 45000);
+    // 登入路徑較重（密碼雜湊＋偶爾的通行證清理＋Google 暖機），給 60 秒
+    const res = await fetchWithTimeout(API_URL, { method:'POST', body: JSON.stringify({ action:'login', username:u, password:p, remember:remember }) }, 60000);
     const data = await res.json();
     if (data.ok) {
       setSession(data);
@@ -2240,7 +2241,10 @@ async function doLogin() {
       errEl.textContent = data.msg || '登入失敗';
     }
   } catch(e) {
-    errEl.textContent = '無法連線，請稍後再試';
+    // 逾時就明說逾時（此時登入其實常已在伺服器端完成，再按一次通常立刻成功）
+    errEl.textContent = (e && e.message && e.message.indexOf('逾時') !== -1)
+      ? '伺服器回應較慢已逾時，請再按一次登入'
+      : '無法連線，請稍後再試';
   }
   btn.disabled = false; btn.textContent = '登入';
 }
