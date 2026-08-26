@@ -1075,12 +1075,23 @@ function handleAuthExpired() {
   if (typeof showLogin === 'function') showLogin();
 }
 
+// 逾時保護：Apps Script 偶爾很慢，逾時就中止並明確回報，避免畫面永遠卡在「同步中…」
+async function fetchWithTimeout(url, opts, ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms || 45000);
+  try {
+    return await fetch(url, { ...(opts || {}), signal: ctrl.signal });
+  } catch (e) {
+    throw (e && e.name === 'AbortError') ? new Error('連線逾時，請再試一次') : e;
+  } finally { clearTimeout(t); }
+}
+
 // 帶通行證送出寫入請求；失敗一律丟例外（AUTH / HTTP 錯誤 / 伺服器應用層失敗）
 async function apiPost(payload) {
-  const res = await fetch(API_URL, {
+  const res = await fetchWithTimeout(API_URL, {
     method: 'POST',
     body: JSON.stringify({ ...payload, token: getToken() }),
-  });
+  }, 45000);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   let data;
   try { data = await res.json(); } catch(e) { throw new Error('回應格式錯誤'); }
@@ -1089,12 +1100,16 @@ async function apiPost(payload) {
   return data;
 }
 
-async function fetchRegs() {
+let fetchRegsInFlight = false;   // 上一輪還沒回來就不再重複發（避免請求疊在一起越來越慢）
+let regsFailStreak = 0;          // 背景輪詢連續失敗次數（偶發一次失敗不驚擾使用者）
+async function fetchRegs(quiet) {
   if (!API_URL) return;
   if (!getToken()) return;            // 未登入不抓資料
-  setSyncStatus('syncing');
+  if (fetchRegsInFlight) return;
+  fetchRegsInFlight = true;
+  if (!quiet) setSyncStatus('syncing');
   try {
-    const res = await fetch(API_URL + '?token=' + encodeURIComponent(getToken()), { cache: 'no-store' });
+    const res = await fetchWithTimeout(API_URL + '?token=' + encodeURIComponent(getToken()), { cache: 'no-store' }, 45000);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     if (data && data.code === 'AUTH') { handleAuthExpired(); return; }
@@ -1132,11 +1147,16 @@ async function fetchRegs() {
         }
       });
       persistRegs();
+      regsFailStreak = 0;
       setSyncStatus('ok');
       renderVoyages();
     }
   } catch(e) {
-    setSyncStatus('error', e.message);
+    regsFailStreak++;
+    // 背景輪詢偶發失敗先不顯示錯誤（下一輪 30 秒後常會自己恢復），連續 2 次才提示
+    if (!quiet || regsFailStreak >= 2) setSyncStatus('error', e.message);
+  } finally {
+    fetchRegsInFlight = false;
   }
 }
 
@@ -1195,6 +1215,7 @@ async function saveVoyageTime(voyageId, clTime) {
   setSyncStatus('syncing');
   try {
     await apiPost({ action: 'setVoyageTime', voyageId, clTime });
+    setSyncStatus('ok');   // 伺服器已確認設定成功
     fetchVoyageMeta(); // 背景確認，不 await
   } catch(e) {
     if (e.message === 'AUTH') return;
@@ -1233,6 +1254,7 @@ async function saveVoyageCap(voyageId, limit, open) {
   setSyncStatus('syncing');
   try {
     await apiPost({ action: 'setVoyageCap', voyageId, capLimit: limit, capOpen: open });
+    setSyncStatus('ok');   // 伺服器已確認設定成功
     fetchVoyageMeta(); // 背景確認，不 await
   } catch(e) {
     if (e.message === 'AUTH') return;
@@ -1270,6 +1292,7 @@ async function saveVoyageCancel(voyageId, cancelled, reason) {
   setSyncStatus('syncing');
   try {
     await apiPost({ action: 'setVoyageCancel', voyageId, cancelled, cancelReason: cancelled ? reason : '' });
+    setSyncStatus('ok');   // 伺服器已確認設定成功
     fetchVoyageMeta(); // 背景確認，不 await
   } catch(e) {
     if (e.message === 'AUTH') return;
@@ -1318,6 +1341,7 @@ async function saveVoyageMove(voyageId, movedToDate, movedToTime) {
   setSyncStatus('syncing');
   try {
     await apiPost({ action: 'setVoyageMove', voyageId, movedToDate: movedToDate, movedToTime: movedToDate ? movedToTime : '' });
+    setSyncStatus('ok');   // 伺服器已確認設定成功
     fetchVoyageMeta(); // 背景確認，不 await
   } catch(e) {
     if (e.message === 'AUTH') return;
@@ -1341,7 +1365,8 @@ async function addRegRemote(reg) {
   setSyncStatus('syncing');
   try {
     await apiPost({ action: 'add', ...reg });
-    fetchRegs(); // 背景確認，不 await（不阻塞 UI）
+    setSyncStatus('ok');   // 伺服器已確認寫入成功，立即顯示同步完成
+    fetchRegs(true); // 背景確認，不 await（不阻塞 UI）
   } catch(e) {
     if (e.message === 'AUTH') return;
     // 伺服器拒絕（容量已滿/網路錯誤等）：撤回樂觀更新
@@ -1366,7 +1391,8 @@ async function deleteRegRemote(regId) {
   setSyncStatus('syncing');
   try {
     await apiPost({ action: 'delete', id: regId });
-    fetchRegs(); // 背景確認，不 await
+    setSyncStatus('ok');   // 伺服器已確認刪除成功
+    fetchRegs(true); // 背景確認，不 await
   } catch(e) {
     if (e.message === 'AUTH') return;
     // 伺服器拒絕：撤回樂觀更新
@@ -2022,7 +2048,8 @@ async function submitReg() {
       try {
         // 原子：更新原筆（帶 tripGroup）+ 新增回程，含容量檢查
         await apiPost({ action: 'addReturn', existing: reg, ret });
-        fetchRegs(); // 背景確認，不 await
+        setSyncStatus('ok');   // 伺服器已確認寫入成功
+        fetchRegs(true); // 背景確認，不 await
       } catch(e) {
         if (e.message !== 'AUTH') {
           // 撤回：原筆還原成編輯前狀態、移除新回程（用 reg.id，editingRegId 已被 closeModal 清空）
@@ -2067,7 +2094,8 @@ async function submitReg() {
       } else {
         await apiPost({ action: 'update', ...reg });
       }
-      fetchRegs(); // 背景確認，不 await
+      setSyncStatus('ok');   // 伺服器已確認寫入成功
+      fetchRegs(true); // 背景確認，不 await
     } catch(e) {
       if (e.message !== 'AUTH') {
         clearPending(reg.id); if (pairedReg) clearPending(pairedReg.id);
@@ -2099,7 +2127,8 @@ async function submitReg() {
       try {
         // 原子化：去回程一起送，後端兩航次都檢查容量，一起成功或一起不寫入
         await apiPost({ action: 'addPair', outbound, ret });
-        fetchRegs(); // 背景確認，不 await
+        setSyncStatus('ok');   // 伺服器已確認寫入成功
+        fetchRegs(true); // 背景確認，不 await
       } catch(e) {
         if (e.message !== 'AUTH') {
           // 撤回兩筆樂觀更新
@@ -2152,7 +2181,8 @@ async function deletePairRemote(id1, id2) {
   setSyncStatus('syncing');
   try {
     await apiPost({ action: 'deletePair', id1, id2 });
-    fetchRegs(); // 背景確認，不 await
+    setSyncStatus('ok');   // 伺服器已確認刪除成功
+    fetchRegs(true); // 背景確認，不 await
   } catch(e) {
     if (e.message === 'AUTH') return;
     // 撤回：把兩筆放回本機，再拉回伺服器真實狀態
@@ -2196,7 +2226,7 @@ async function doLogin() {
   errEl.textContent = '';
   btn.disabled = true; btn.textContent = '登入中…';
   try {
-    const res = await fetch(API_URL, { method:'POST', body: JSON.stringify({ action:'login', username:u, password:p, remember:remember }) });
+    const res = await fetchWithTimeout(API_URL, { method:'POST', body: JSON.stringify({ action:'login', username:u, password:p, remember:remember }) }, 45000);
     const data = await res.json();
     if (data.ok) {
       setSession(data);
@@ -2273,7 +2303,7 @@ function showApp() {
   }
   renderVoyages();
   if (API_URL) { fetchRegs(); fetchVoyageMeta(); }
-  if (API_URL) setInterval(() => { fetchRegs(); fetchVoyageMeta(); }, 30000);
+  if (API_URL) setInterval(() => { fetchRegs(true); fetchVoyageMeta(); }, 30000);   // 背景輪詢用安靜模式（偶發失敗不跳「同步失敗」）
   // 管理者：登入後背景預載操作紀錄與帳號清單，點開時即可秒顯示
   if (isAdmin && API_URL) { refreshUserList(); refreshAuditLogs(); }
 }
