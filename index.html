@@ -3357,7 +3357,7 @@ function buildMonthReport_() {
   const detailData = [
     [`${monthLabel}輪椅登記明細`],
     [''],
-    ['登記時間', '航班日期', '開航時間', '航線', '登記單位', '登記類型', '輪椅類型', '台數', '需借用船上輪椅(位)', '旅客姓名', '陪伴者', '備註'],
+    ['登記時間', '航班日期', '開航時間', '航線', '登記單位', '登記類型', '輪椅類型', '台數', '需借用船上輪椅(位)', '旅客姓名', '陪伴者', '登記人員', '備註'],
   ];
 
   const monthRegs = registrations
@@ -3375,7 +3375,7 @@ function buildMonthReport_() {
       v.date, v.departTime, routeLabel(v.route),
       r.office === 'ksn' ? '高雄售票處' : '馬公售票處',
       regCountLabel(r),
-      regTypeOnlyLabel(r), regTotalCount(r), Number(r.simpleWc) || 0, r.name||'', r.companion||'', r.note||''
+      regTypeOnlyLabel(r), regTotalCount(r), Number(r.simpleWc) || 0, r.name||'', r.companion||'', r.staff||'', r.note||''
     ]);
   });
 
@@ -3384,9 +3384,9 @@ function buildMonthReport_() {
   const ws2 = XLSX.utils.aoa_to_sheet(detailData);
   ws2['!cols'] = [
     {wch:20},{wch:12},{wch:10},{wch:14},{wch:12},
-    {wch:12},{wch:14},{wch:8},{wch:16},{wch:16},{wch:10},{wch:20}
+    {wch:12},{wch:14},{wch:8},{wch:16},{wch:16},{wch:10},{wch:12},{wch:20}
   ];
-  ws2['!merges'] = [{s:{r:0,c:0}, e:{r:0,c:11}}];
+  ws2['!merges'] = [{s:{r:0,c:0}, e:{r:0,c:12}}];
 
   XLSX.utils.book_append_sheet(wb, ws2, `${monthLabel}明細`);
 
