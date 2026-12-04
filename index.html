@@ -412,6 +412,15 @@
   .sync-ok      { background: #dcfce7; color: #14532d; }
   .sync-error   { background: #fee2e2; color: #991b1b; }
 
+  /* 登記類別頁籤（輪椅 / 寵物） */
+  .mode-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .mode-tab {
+    flex: 1; max-width: 220px; padding: 12px 0; border-radius: 10px;
+    font-size: 16px; font-weight: 800; cursor: pointer;
+    background: rgba(255,255,255,0.65); color: #64748b; border: 1.5px solid var(--border);
+  }
+  .mode-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
   @media (max-width: 600px) {
     header { flex-wrap: wrap; }
     .header-badge { margin-left: 0; }
@@ -549,8 +558,21 @@
 
 <div class="container">
 
-  <!-- 規則說明 + 設施表格 -->
-  <div style="display:flex; gap:16px; margin-bottom:20px; flex-wrap:wrap;">
+  <!-- 登記類別切換（輪椅 / 寵物） -->
+  <div class="mode-tabs">
+    <button id="modeTabWc" class="mode-tab active" onclick="setMode('wc')">♿ 輪椅登記</button>
+    <button id="modeTabPet" class="mode-tab" onclick="setMode('pet')">🐾 寵物登記</button>
+  </div>
+
+  <!-- 寵物登記規則（寵物模式才顯示） -->
+  <div class="rule-note" id="petRuleNote" style="display:none; margin-bottom:20px;">
+    <strong>🐾 寵物乘船登記重點：</strong>寵物須全程置於寵物箱／寵物推車內，並放置於指定區域；<strong>規定一人限帶一隻</strong>。<br>
+    每航次建議上限 <strong>20 隻</strong>：超過時系統會提醒，但仍可登記（超收也會收）。<br>
+    運送方式（寵物箱／推車）與特殊狀況請填「備註」。為減少個資，旅客以「<strong>姓氏＋稱謂＋訂位代碼</strong>」登記，不留全名與電話。
+  </div>
+
+  <!-- 規則說明 + 設施表格（輪椅模式才顯示） -->
+  <div id="wcRuleNote" style="display:flex; gap:16px; margin-bottom:20px; flex-wrap:wrap;">
     <div class="rule-note" style="margin-bottom:0; flex:1; min-width:280px;">
       <strong>📋 管理規範重點（115.6.16版）：</strong>每航次行動輔具總量上限 <strong>10 台</strong>，分兩類管控：<br>
       　①　<strong>自主登輪</strong>（輔具隨乘客進入客艙）：每航次上限 <strong>6 台</strong><br>
@@ -621,10 +643,10 @@
   <div class="stats-bar" id="statsBar">
     <h3 id="statsMonthLabel">當月統計</h3>
     <div class="stat-group">
-      <div class="stat"><div class="num" id="statTotal">0</div><div class="lbl">當月登記總台數</div></div>
-      <div class="stat"><div class="num" id="statVoyages">0</div><div class="lbl">已登記航次數</div></div>
-      <div class="stat"><div class="num" id="statFull">0</div><div class="lbl">已滿額航次</div></div>
-      <div class="stat"><div class="num" id="statWarn">0</div><div class="lbl">接近滿額</div></div>
+      <div class="stat"><div class="num" id="statTotal">0</div><div class="lbl" id="lblTotal">當月登記總台數</div></div>
+      <div class="stat"><div class="num" id="statVoyages">0</div><div class="lbl" id="lblVoyages">已登記航次數</div></div>
+      <div class="stat"><div class="num" id="statFull">0</div><div class="lbl" id="lblFull">已滿額航次</div></div>
+      <div class="stat"><div class="num" id="statWarn">0</div><div class="lbl" id="lblWarn">接近滿額</div></div>
     </div>
     <button class="btn-export" id="exportBtn" onclick="exportMonthReport()">📊 匯出本月報表</button>
   </div>
@@ -787,6 +809,71 @@
     <div class="modal-actions">
       <button class="btn-secondary" onclick="closeModal()">取消</button>
       <button class="btn-primary" onclick="submitReg()">確認登記</button>
+    </div>
+  </div>
+</div>
+
+<!-- 寵物登記視窗（必須放在輪椅 modal 之後：closeModal() 用 querySelector 抓第一個 .modal h2） -->
+<div class="modal-overlay" id="petModalOverlay">
+  <div class="modal">
+    <h2 id="petModalTitle">🐾 新增寵物登記</h2>
+    <div class="modal-voyage-info" id="petModalVoyageInfo"></div>
+    <div style="background:#fff7ed;border-radius:8px;padding:8px 14px;margin-bottom:14px;font-size:13px;color:#9a3412;font-weight:700;">
+      登記序號：<span id="petSerial">—</span>
+    </div>
+    <div class="form-group">
+      <label>登記單位</label>
+      <select id="petOffice">
+        <option value="ksn">高雄售票處</option>
+        <option value="pkh">馬公售票處</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>登記人員（登入者）</label>
+      <div id="petStaffDisplay" style="padding:10px;border:1.5px solid #d1d5db;border-radius:8px;background:#f8fafc;color:#374151;font-size:15px;">—</div>
+    </div>
+    <div class="form-group">
+      <label>旅客稱呼（姓氏＋稱謂，避免留全名）</label>
+      <input type="text" id="petName" placeholder="例：王先生、陳小姐">
+    </div>
+    <div class="form-group">
+      <label>訂位代碼（可留空）</label>
+      <input type="text" id="petBooking" placeholder="例：AB1234">
+    </div>
+    <div class="form-group">
+      <div style="display:flex;gap:10px;">
+        <div style="flex:1;">
+          <label>寵物種類</label>
+          <select id="petType">
+            <option value="犬">🐶 犬</option>
+            <option value="貓">🐱 貓</option>
+          </select>
+        </div>
+        <div style="flex:1;">
+          <label>隻數（規定一人限帶一隻）</label>
+          <select id="petCount">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>備註（運送方式等）</label>
+      <input type="text" id="petNote" placeholder="例：寵物推車、籠子尺寸、特殊狀況">
+    </div>
+    <div class="form-group">
+      <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; cursor:pointer; font-weight:400;">
+        <input type="checkbox" id="pet_cl_n1" style="width:16px;height:16px;accent-color:var(--primary);flex-shrink:0;margin-top:2px;">
+        已向旅客說明寵物乘船規定（全程置於籠內／寵物車，放置指定區域）
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closePetModal()">取消</button>
+      <button class="btn-primary" id="petSubmitBtn" onclick="submitPet()">確認登記</button>
     </div>
   </div>
 </div>
@@ -1660,13 +1747,13 @@ function renderVoyages() {
 
   if (filtered.length === 0 && ghosts.length === 0) {
     noVoyages.style.display = 'block';
-    updateStats(filtered);
+    if (appMode === 'pet') updatePetStats(); else updateStats(filtered);
     return;
   }
   noVoyages.style.display = 'none';
 
   filtered.sort((a,b) => (a.date+a.departTime).localeCompare(b.date+b.departTime));
-  filtered.forEach(v => grid.appendChild(buildCard(v)));
+  filtered.forEach(v => grid.appendChild(appMode === 'pet' ? buildPetCard(v) : buildCard(v)));
   ghosts.forEach(v => {
     const md = voyageMovedDate(v.id), mt = voyageMovedTime(v.id);
     const d = document.createElement('div');
@@ -1675,7 +1762,7 @@ function renderVoyages() {
     d.innerHTML = `<div style="padding:14px 18px;color:#6b7280;font-size:14px;">🕓 ${v.departTime}　${routeLabel(v.route)}：<b style="color:#b45309;">本班已延至 ${esc(md)}${mt ? ' ' + esc(mt) : ''}</b>（旅客已隨船移至該日）</div>`;
     grid.appendChild(d);
   });
-  updateStats(filtered);
+  if (appMode === 'pet') updatePetStats(); else updateStats(filtered);
 }
 
 function buildCard(v) {
@@ -1856,6 +1943,10 @@ function updateStats(filtered) {
   document.getElementById('statVoyages').textContent = withRegs;
   document.getElementById('statFull').textContent = full;
   document.getElementById('statWarn').textContent = warn;
+  // 切回輪椅模式時還原統計標籤
+  document.getElementById('lblTotal').textContent = '當月登記總台數';
+  document.getElementById('lblFull').textContent = '已滿額航次';
+  document.getElementById('lblWarn').textContent = '接近滿額';
 }
 
 // ────────────────────────────────────────────────
@@ -2297,6 +2388,430 @@ async function deletePairRemote(id1, id2) {
 }
 
 // ────────────────────────────────────────────────
+// 4.5 寵物登記（與輪椅登記同站分頁，資料完全分開存於 petRegistrations 表）
+// ────────────────────────────────────────────────
+const PET_SOFT_CAP = 20;   // 建議上限：超過會先確認，但不擋（規定一人限帶一隻，實務上超過也會收）
+let appMode = (localStorage.getItem('phMode') === 'pet') ? 'pet' : 'wc';
+let petRegs = safeParse('phPetRegs', []);
+let currentPetVoyageId = null;
+let editingPetId = null;
+
+function persistPets() {
+  try { localStorage.setItem('phPetRegs', JSON.stringify(petRegs)); }
+  catch(e) { try { localStorage.removeItem('phPetRegs'); } catch(_){} }
+}
+function getVoyagePets(voyageId) { return petRegs.filter(r => r.voyageId === voyageId); }
+function getVoyagePetCount(voyageId) { return getVoyagePets(voyageId).reduce((s,r) => s + (Number(r.petCount) || 0), 0); }
+function genPetId() { return 'pet' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function genPetSerial(voyageId) {
+  const v = SCHEDULE.find(x => x.id === voyageId);
+  if (!v) return '—';
+  const [yr, mo, dy] = v.date.split('-');
+  const rocYr = parseInt(yr) - 1911;
+  const dir = v.route === 'KSN→PKH' ? 'K' : 'P';
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2,'0'), mm = String(now.getMinutes()).padStart(2,'0'), ss = String(now.getSeconds()).padStart(2,'0');
+  return `PET${dir}-${rocYr}${mo}${dy}-${hh}${mm}${ss}`;
+}
+
+// 切換 輪椅 / 寵物 分頁
+function setMode(m) {
+  appMode = (m === 'pet') ? 'pet' : 'wc';
+  try { localStorage.setItem('phMode', appMode); } catch(e){}
+  const tw = document.getElementById('modeTabWc'), tp = document.getElementById('modeTabPet');
+  if (tw) tw.classList.toggle('active', appMode === 'wc');
+  if (tp) tp.classList.toggle('active', appMode === 'pet');
+  const wn = document.getElementById('wcRuleNote'), pn = document.getElementById('petRuleNote');
+  if (wn) wn.style.display = (appMode === 'wc') ? '' : 'none';
+  if (pn) pn.style.display = (appMode === 'pet') ? '' : 'none';
+  const eb = document.getElementById('exportBtn');
+  if (eb) eb.textContent = (appMode === 'pet') ? '📊 匯出寵物月報表' : '📊 匯出本月報表';
+  renderVoyages();
+}
+
+// 從伺服器抓寵物登記（與 fetchRegs 相同的寬限期合併邏輯；id 全域唯一，共用 pending 表）
+let fetchPetsInFlight = false;
+async function fetchPets(quiet) {
+  if (!API_URL || !getToken()) return;
+  if (fetchPetsInFlight) return;
+  fetchPetsInFlight = true;
+  try {
+    const data = await apiPost({ action: 'getPets' });
+    const list = (data && data.pets) || [];
+    const localMap = {};
+    petRegs.forEach(r => { localMap[r.id] = r; });
+    const now = Date.now();
+    petRegs = list.map(r => {
+      if (pendingWrites[String(r.id)] && pendingWrites[String(r.id)] > now && localMap[r.id]) return { ...localMap[r.id] };
+      return { ...r };
+    });
+    petRegs = petRegs.filter(r => !(pendingDeletes[String(r.id)] && pendingDeletes[String(r.id)] > now));
+    Object.keys(pendingWrites).forEach(id => {
+      if (pendingWrites[id] > now && localMap[id] && String(id).startsWith('pet') && !petRegs.some(r => String(r.id) === id)) {
+        petRegs.push({ ...localMap[id] });
+      }
+    });
+    persistPets();
+    if (appMode === 'pet') renderVoyages();
+  } catch(e) {
+    // 背景抓取失敗不打擾使用者（寵物資料下一輪 30 秒會再抓）
+    if (!quiet) console.warn('fetchPets 失敗：', e.message);
+  } finally {
+    fetchPetsInFlight = false;
+  }
+}
+
+async function addPetRemote(reg) {
+  if (!API_URL) { alert('系統未設定後端，無法儲存'); return; }
+  petRegs.push(reg);
+  markPendingWrite(reg.id);
+  persistPets();
+  renderVoyages();
+  setSyncStatus('syncing');
+  try {
+    await apiPost({ action: 'addPet', ...reg });
+    setSyncStatus('ok');
+    fetchPets(true);
+  } catch(e) {
+    if (e.message === 'AUTH') return;
+    clearPending(reg.id);
+    petRegs = petRegs.filter(r => r.id !== reg.id);
+    persistPets();
+    renderVoyages();
+    setSyncStatus('error', '登記失敗');
+    alert('寵物登記失敗：' + e.message);
+    await fetchPets();
+  }
+}
+
+function buildPetCard(v) {
+  const count        = getVoyagePetCount(v.id);
+  const cancelled    = voyageCancelled(v.id);
+  const cancelReason = voyageCancelReason(v.id);
+  const overCap      = count >= PET_SOFT_CAP;
+  const status       = cancelled ? 'full' : (overCap ? 'warn' : 'ok');
+  const regs         = getVoyagePets(v.id);
+  const pct          = Math.min(100, Math.round(count / PET_SOFT_CAP * 100));
+  const movedFromNote = v.movedFrom ? `　<span style="color:#b45309;font-weight:700;">（原 ${esc(v.movedFrom)} 延期而來）</span>` : '';
+  const cancelBanner = cancelled
+    ? `<div style="margin:8px 18px 0;padding:8px 12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:#b91c1c;font-weight:800;">🚫 ${esc(cancelReason || '停航')}</div>`
+    : '';
+
+  const card = document.createElement('div');
+  card.className = `voyage-card status-${status}`;
+
+  const regItems = regs.length === 0
+    ? `<div class="reg-empty">尚無寵物登記</div>`
+    : regs.slice().sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||''))).map(r => `
+      <div class="reg-item">
+        <span class="reg-office ${r.office}">${r.office === 'ksn' ? '高雄' : '馬公'}</span>
+        <span class="reg-main">
+          <strong>${esc(r.name || '（未填稱呼）')}</strong>
+          <span style="color:var(--text-muted); font-size:12px;">
+            ${r.serial ? `<span style="color:var(--primary);font-weight:700;">${esc(r.serial)}</span>　` : ''}${r.petType === '貓' ? '🐱 貓' : '🐶 犬'}×${Number(r.petCount)||1}${r.bookingCode ? `　訂位:${esc(r.bookingCode)}` : ''}　登記:${esc(r.staff || '—')}
+            ${r.note ? '　' + esc(r.note) : ''}
+          </span>
+        </span>
+        <span class="reg-count">${Number(r.petCount)||1}</span>
+        ${canWrite() ? `<button class="btn-edit" title="編輯此筆" onclick="editPet('${r.id}')">✏️</button>
+        <button class="btn-del" title="刪除此筆" onclick="deletePet('${r.id}')">×</button>` : ''}
+      </div>
+    `).join('');
+
+  card.innerHTML = `
+    <div class="voyage-header status-${status}">
+      <div>
+        <div class="voyage-title">${v.date} ${v.departTime}　${routeLabel(v.route)}</div>
+        <div class="voyage-time">航班編號：${v.id}${v.note ? '　' + v.note : ''}${movedFromNote}</div>
+      </div>
+      <div class="count-badge">
+        <div class="count-num status-${status}">${count}</div>
+        <div class="count-label">/ ${PET_SOFT_CAP} 隻（建議）</div>
+      </div>
+    </div>
+    ${cancelBanner}
+    <div style="padding: 8px 18px 4px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:3px;font-size:12px;">
+        <span style="color:var(--text-muted)">🐾 寵物（犬／貓）</span>
+        <span style="font-weight:700;color:${overCap ? 'var(--red)' : 'var(--primary)'}">${count}/${PET_SOFT_CAP}</span>
+      </div>
+      <div class="progress-bar" style="margin:0">
+        <div class="progress-fill ${overCap ? 'status-warn' : 'status-ok'}" style="width:${pct}%"></div>
+      </div>
+    </div>
+    <div class="status-text status-${status}" style="padding-top:10px">${
+      cancelled ? '此航次已停航'
+      : overCap ? `⚠️ 已達建議上限（${count}/${PET_SOFT_CAP} 隻），仍可登記（登記時會再確認）`
+      : `目前 ${count} 隻，建議上限 ${PET_SOFT_CAP} 隻（規定一人限帶一隻）`
+    }</div>
+    <div class="reg-list">${regItems}</div>
+    ${canWrite() ? `<div class="btn-add-wrap">
+      <button class="btn-add" ${cancelled ? 'disabled' : ''} onclick="openPetModal('${v.id}')">
+        ${cancelled ? `🚫 ${esc(cancelReason || '停航')}，無法登記` : '🐾 登記寵物'}
+      </button>
+    </div>` : ''}
+  `;
+  return card;
+}
+
+function openPetModal(voyageId) {
+  if (!canWrite()) return;
+  if (voyageCancelled(voyageId)) { alert('此航次已停航' + (voyageCancelReason(voyageId) ? '（' + voyageCancelReason(voyageId) + '）' : '') + '，無法新增登記'); return; }
+  currentPetVoyageId = voyageId;
+  editingPetId = null;
+  const v = SCHEDULE.find(x => x.id === voyageId);
+  const count = getVoyagePetCount(voyageId);
+  document.getElementById('petModalTitle').textContent = '🐾 新增寵物登記';
+  document.getElementById('petSubmitBtn').textContent = '確認登記';
+  document.getElementById('petModalVoyageInfo').textContent =
+    `${v.date} ${v.departTime}　${routeLabel(v.route)}　目前 ${count}/${PET_SOFT_CAP} 隻（建議上限）`;
+  document.getElementById('petSerial').textContent = genPetSerial(voyageId);
+  document.getElementById('petName').value = '';
+  document.getElementById('petBooking').value = '';
+  document.getElementById('petType').value = '犬';
+  document.getElementById('petCount').value = '1';
+  document.getElementById('petNote').value = '';
+  document.getElementById('pet_cl_n1').checked = false;
+  document.getElementById('petOffice').value = getUserOffice() || 'ksn';
+  const off = getUserOffice();
+  document.getElementById('petOffice').disabled = (off === 'ksn' || off === 'pkh');
+  document.getElementById('petStaffDisplay').textContent = '👤 ' + (getUserName() || '—');
+  document.getElementById('petModalOverlay').classList.add('open');
+}
+
+function closePetModal() {
+  document.getElementById('petModalOverlay').classList.remove('open');
+  currentPetVoyageId = null;
+  editingPetId = null;
+}
+
+function editPet(petId) {
+  if (!canWrite()) return;
+  const r = petRegs.find(x => x.id === petId);
+  if (!r) return;
+  editingPetId = petId;
+  currentPetVoyageId = r.voyageId;
+  const v = SCHEDULE.find(x => x.id === r.voyageId);
+  const count = getVoyagePetCount(r.voyageId);
+  document.getElementById('petModalTitle').textContent = '✏️ 編輯寵物登記';
+  document.getElementById('petSubmitBtn').textContent = '儲存修改';
+  document.getElementById('petModalVoyageInfo').textContent = v
+    ? `${v.date} ${v.departTime}　${routeLabel(v.route)}　目前 ${count}/${PET_SOFT_CAP} 隻（建議上限）` : '';
+  document.getElementById('petSerial').textContent = r.serial || '—';
+  document.getElementById('petName').value = r.name || '';
+  document.getElementById('petBooking').value = r.bookingCode || '';
+  document.getElementById('petType').value = (r.petType === '貓') ? '貓' : '犬';
+  document.getElementById('petCount').value = String(Math.min(5, Math.max(1, Number(r.petCount) || 1)));
+  document.getElementById('petNote').value = r.note || '';
+  document.getElementById('pet_cl_n1').checked = !!r.n1;
+  document.getElementById('petOffice').value = r.office || 'ksn';
+  const off = getUserOffice();
+  document.getElementById('petOffice').disabled = (off === 'ksn' || off === 'pkh');
+  document.getElementById('petStaffDisplay').textContent = '👤 ' + (r.staff || getUserName() || '—');
+  document.getElementById('petModalOverlay').classList.add('open');
+}
+
+async function submitPet() {
+  if (!currentPetVoyageId) return;
+  const name = document.getElementById('petName').value.trim();
+  const petCount = parseInt(document.getElementById('petCount').value) || 0;
+  if (!name) { alert('請填寫旅客稱呼（姓氏＋稱謂，例：王先生）'); return; }
+  if (petCount < 1) { alert('隻數至少 1 隻'); return; }
+
+  // 軟性上限：超過 20 隻先確認，但不擋（實務上超過也會收）
+  const cur = getVoyagePetCount(currentPetVoyageId);
+  const prev = editingPetId ? (Number((petRegs.find(r => r.id === editingPetId) || {}).petCount) || 0) : 0;
+  const after = cur - prev + petCount;
+  if (after > PET_SOFT_CAP) {
+    if (!confirm(`此航次寵物將達 ${after} 隻，超過建議上限 ${PET_SOFT_CAP} 隻。\n（規定一人限帶一隻，請留意船上空間）\n確定要登記嗎？`)) return;
+  }
+
+  const base = {
+    voyageId:    currentPetVoyageId,
+    office:      document.getElementById('petOffice').value,
+    name,
+    bookingCode: document.getElementById('petBooking').value.trim(),
+    petType:     document.getElementById('petType').value,
+    petCount,
+    staff:       getUserName(),
+    note:        document.getElementById('petNote').value.trim(),
+    n1:          document.getElementById('pet_cl_n1').checked,
+    createdAt:   new Date().toISOString(),
+  };
+
+  if (editingPetId) {
+    const orig = petRegs.find(r => r.id === editingPetId);
+    const reg = {
+      ...base,
+      id:        editingPetId,
+      serial:    orig?.serial || '',
+      staff:     orig?.staff || getUserName(),
+      createdAt: orig?.createdAt || base.createdAt,
+    };
+    const backup = orig ? { ...orig } : null;
+    const idx = petRegs.findIndex(r => r.id === editingPetId);
+    if (idx !== -1) petRegs[idx] = reg; else petRegs.push(reg);
+    markPendingWrite(reg.id);
+    persistPets();
+    closePetModal();
+    renderVoyages();
+    setSyncStatus('syncing');
+    try {
+      await apiPost({ action: 'updatePet', ...reg });
+      setSyncStatus('ok');
+      fetchPets(true);
+    } catch(e) {
+      if (e.message === 'AUTH') return;
+      clearPending(reg.id);
+      const jx = petRegs.findIndex(r => r.id === reg.id);
+      if (jx !== -1 && backup) petRegs[jx] = backup;
+      persistPets();
+      renderVoyages();
+      setSyncStatus('error', '儲存失敗');
+      alert('儲存失敗：' + e.message);
+      await fetchPets();
+    }
+  } else {
+    const reg = { ...base, id: genPetId(), serial: genPetSerial(base.voyageId) };
+    closePetModal();
+    addPetRemote(reg);
+  }
+}
+
+async function deletePet(petId) {
+  if (!canWrite()) return;
+  if (!confirm('確定要刪除此筆寵物登記？')) return;
+  if (!API_URL) { alert('系統未設定後端，無法刪除'); return; }
+  const backup = petRegs.find(r => r.id === petId);
+  petRegs = petRegs.filter(r => r.id !== petId);
+  markPendingDelete(petId);
+  persistPets();
+  renderVoyages();
+  setSyncStatus('syncing');
+  try {
+    await apiPost({ action: 'deletePet', id: petId });
+    setSyncStatus('ok');
+    fetchPets(true);
+  } catch(e) {
+    if (e.message === 'AUTH') return;
+    clearPending(petId);
+    if (backup) { petRegs.push(backup); persistPets(); renderVoyages(); }
+    setSyncStatus('error', '刪除失敗');
+    alert('刪除失敗：' + e.message);
+    await fetchPets();
+  }
+}
+
+function updatePetStats() {
+  const dateFilter = document.getElementById('dateFilter').value;
+  const yearMonth = dateFilter ? dateFilter.slice(0,7) : new Date().toISOString().slice(0,7);
+  const monthVoyages = SCHEDULE.filter(v => v.date.slice(0,7) === yearMonth);
+  let total = 0, full = 0, warn = 0, withRegs = 0;
+  monthVoyages.forEach(v => {
+    const c = getVoyagePetCount(v.id);
+    total += c;
+    if (c > 0) withRegs++;
+    if (c >= PET_SOFT_CAP) full++;
+    else if (c > 0 && c >= PET_SOFT_CAP - 2) warn++;
+  });
+  const monthLabel = yearMonth.replace('-','年') + '月';
+  document.getElementById('statsMonthLabel').textContent = monthLabel + '統計（寵物）';
+  document.getElementById('statTotal').textContent = total;
+  document.getElementById('statVoyages').textContent = withRegs;
+  document.getElementById('statFull').textContent = full;
+  document.getElementById('statWarn').textContent = warn;
+  document.getElementById('lblTotal').textContent = '當月登記寵物(隻)';
+  document.getElementById('lblFull').textContent = `達${PET_SOFT_CAP}隻航次`;
+  document.getElementById('lblWarn').textContent = '接近建議上限';
+}
+
+function buildPetMonthReport_() {
+  if (!canWrite()) { alert('唯讀帳號不可匯出報表'); return; }
+  const dateFilter = document.getElementById('dateFilter').value;
+  const yearMonth = dateFilter ? dateFilter.slice(0,7) : new Date().toISOString().slice(0,7);
+  const [yr, mo] = yearMonth.split('-');
+  const monthLabel = `${yr}年${mo}月`;
+
+  const monthVoyages = SCHEDULE
+    .filter(v => v.date.slice(0,7) === yearMonth)
+    .sort((a,b) => (a.date+a.departTime).localeCompare(b.date+b.departTime));
+
+  const wb = XLSX.utils.book_new();
+
+  // ── 工作表1：彙總表 ──
+  const summaryData = [
+    ['台灣航業股份有限公司　澎湖輪'],
+    [`${monthLabel}寵物搭乘登記彙總表`],
+    [''],
+    ['航班日期', '開航時間', '航線', '犬(隻)', '貓(隻)', '合計(隻)', '狀態', '高雄登記(隻)', '馬公登記(隻)'],
+  ];
+  let totalAll = 0, totalDog = 0, totalCat = 0, totalKsn = 0, totalPkh = 0, overCount = 0;
+  monthVoyages.forEach(v => {
+    const regs = getVoyagePets(v.id);
+    const dog  = regs.filter(r => r.petType !== '貓').reduce((s,r)=>s+(Number(r.petCount)||0),0);
+    const cat  = regs.filter(r => r.petType === '貓').reduce((s,r)=>s+(Number(r.petCount)||0),0);
+    const tot  = dog + cat;
+    const ksn  = regs.filter(r=>r.office==='ksn').reduce((s,r)=>s+(Number(r.petCount)||0),0);
+    const pkh  = regs.filter(r=>r.office==='pkh').reduce((s,r)=>s+(Number(r.petCount)||0),0);
+    const status = tot >= PET_SOFT_CAP ? `超過建議上限(${PET_SOFT_CAP})` : tot > 0 ? '正常' : '—';
+    totalAll += tot; totalDog += dog; totalCat += cat; totalKsn += ksn; totalPkh += pkh;
+    if (tot >= PET_SOFT_CAP) overCount++;
+    summaryData.push([v.date, v.departTime, routeLabel(v.route), dog||'', cat||'', tot||'', status, ksn||'', pkh||'']);
+  });
+  summaryData.push(['']);
+  summaryData.push(['合計', '', '', totalDog, totalCat, totalAll, '', totalKsn, totalPkh]);
+  summaryData.push(['']);
+  summaryData.push([`達建議上限（${PET_SOFT_CAP} 隻）航次：${overCount} 班`]);
+  summaryData.push(['']);
+  summaryData.push([`報表產生時間：${new Date().toLocaleString('zh-TW')}`]);
+
+  const ws1 = XLSX.utils.aoa_to_sheet(summaryData);
+  ws1['!cols'] = [{wch:14},{wch:10},{wch:14},{wch:8},{wch:8},{wch:10},{wch:18},{wch:12},{wch:12}];
+  ws1['!merges'] = [
+    {s:{r:0,c:0}, e:{r:0,c:8}},
+    {s:{r:1,c:0}, e:{r:1,c:8}},
+  ];
+  XLSX.utils.book_append_sheet(wb, ws1, `${monthLabel}寵物彙總`);
+
+  // ── 工作表2：登記明細 ──
+  const detailData = [
+    [`${monthLabel}寵物登記明細`],
+    [''],
+    ['登記時間', '航班日期', '開航時間', '航線', '登記單位', '旅客稱呼', '訂位代碼', '種類', '隻數', '登記人員', '備註', '序號'],
+  ];
+  const monthRegs = petRegs
+    .filter(r => {
+      const v = SCHEDULE.find(v => v.id === r.voyageId);
+      return v && v.date.slice(0,7) === yearMonth;
+    })
+    .sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+  monthRegs.forEach(r => {
+    const v = SCHEDULE.find(v => v.id === r.voyageId);
+    if (!v) return;
+    detailData.push([
+      r.createdAt ? new Date(r.createdAt).toLocaleString('zh-TW') : '',
+      v.date, v.departTime, routeLabel(v.route),
+      r.office === 'ksn' ? '高雄售票處' : '馬公售票處',
+      r.name||'', r.bookingCode||'', r.petType||'', Number(r.petCount)||0, r.staff||'', r.note||'', r.serial||''
+    ]);
+  });
+  if (monthRegs.length === 0) detailData.push(['（本月尚無寵物登記資料）']);
+
+  const ws2 = XLSX.utils.aoa_to_sheet(detailData);
+  ws2['!cols'] = [{wch:20},{wch:12},{wch:10},{wch:14},{wch:12},{wch:14},{wch:12},{wch:6},{wch:6},{wch:12},{wch:20},{wch:20}];
+  ws2['!merges'] = [{s:{r:0,c:0}, e:{r:0,c:11}}];
+  XLSX.utils.book_append_sheet(wb, ws2, `${monthLabel}寵物明細`);
+
+  XLSX.writeFile(wb, `澎湖輪寵物登記報表_${yearMonth}.xlsx`);
+}
+
+// 點寵物視窗外側關閉
+document.addEventListener('DOMContentLoaded', () => {
+  const po = document.getElementById('petModalOverlay');
+  if (po) po.addEventListener('click', e => { if (e.target === po) closePetModal(); });
+});
+
+// ────────────────────────────────────────────────
 // 5. Init
 // ────────────────────────────────────────────────
 // ── 登入狀態（存在瀏覽器 localStorage）──
@@ -2397,7 +2912,7 @@ function showApp() {
   // 操作員以上可匯出；唯讀者隱藏按鈕。版面用 grid（標題左/數字中/按鈕右），
   // 數字固定置中，不會因為按鈕有無而位移，三種身分位置一致。
   if (eb) eb.style.display = canWrite() ? '' : 'none';
-  if (appStarted) { if (API_URL) fetchRegs(); return; }
+  if (appStarted) { if (API_URL) { fetchRegs(); fetchPets(true); } return; }
   appStarted = true;
   // 出發地預設跟著登入者的售票處（高雄/馬公）；管理者/不限則維持預設
   const myOffice = getUserOffice();
@@ -2405,9 +2920,9 @@ function showApp() {
     const of = document.getElementById('originFilter');
     if (of) of.value = myOffice;
   }
-  renderVoyages();
-  if (API_URL) { fetchRegs(); fetchVoyageMeta(); }
-  if (API_URL) setInterval(() => { fetchRegs(true); fetchVoyageMeta(); }, 30000);   // 背景輪詢用安靜模式（偶發失敗不跳「同步失敗」）
+  setMode(appMode);   // 依上次使用的分頁（輪椅/寵物）初始化並 renderVoyages
+  if (API_URL) { fetchRegs(); fetchVoyageMeta(); fetchPets(true); }
+  if (API_URL) setInterval(() => { fetchRegs(true); fetchVoyageMeta(); fetchPets(true); }, 30000);   // 背景輪詢用安靜模式（偶發失敗不跳「同步失敗」）
   // 管理者：登入後背景預載操作紀錄與帳號清單，點開時即可秒顯示
   if (isAdmin && API_URL) { refreshUserList(); refreshAuditLogs(); }
 }
@@ -2419,11 +2934,14 @@ const FIELD_LABELS = {
   voyageId:'航次', office:'單位', selfCount:'自主台數', sepCount:'人車分離台數',
   typeSelf:'自主輪椅類型', typeSep:'人車分離輪椅類型', name:'姓名/聯絡人', companion:'陪伴者', simpleWc:'需借用輪椅',
   staff:'登記人員', serial:'序號', note:'備註', createdAt:'建立時間', clTime:'海巡通關時間',
+  bookingCode:'訂位代碼', petType:'寵物種類', petCount:'寵物隻數',
   n1:'通知票務群組', n2:'通知旅服所', n3:'海巡通關', n4:'告知負責人', n5:'通知客貨運群組', n6:'向搭乘非無障礙艙等旅客說明搭乘注意事項',
 };
 const ACTION_LABELS = { add:'新增', edit:'修改', delete:'刪除', login:'登入', logout:'登出',
+  addPet:'新增寵物登記', updatePet:'修改寵物登記', deletePet:'刪除寵物登記',
   createUser:'新增帳號', updateUser:'修改帳號', disableUser:'停用帳號', enableUser:'啟用帳號', resetPassword:'重設密碼', setVoyageTime:'設定通關時間', setVoyageCap:'設定航次上限', setVoyageCancel:'停航設定', setVoyageMove:'航次延期' };
 const ACTION_COLORS = { add:'#16a34a', edit:'#2563eb', delete:'#dc2626', login:'#6b7280', logout:'#6b7280',
+  addPet:'#16a34a', updatePet:'#2563eb', deletePet:'#dc2626',
   createUser:'#16a34a', updateUser:'#2563eb', disableUser:'#dc2626', enableUser:'#16a34a', resetPassword:'#2563eb', setVoyageTime:'#7c3aed', setVoyageCap:'#ea580c', setVoyageCancel:'#dc2626', setVoyageMove:'#d97706' };
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function fieldLabel(k){ return FIELD_LABELS[k] || k; }
@@ -2740,7 +3258,7 @@ function exportMonthReport() {
   if (_btn) { _btn.disabled = true; _btn.textContent = '⏳ 產生中…'; }
   // 延遲一格讓「產生中」先畫出來，再進行較耗時的建表與下載
   setTimeout(() => {
-    try { buildMonthReport_(); }
+    try { if (appMode === 'pet') buildPetMonthReport_(); else buildMonthReport_(); }
     catch (e) { alert('匯出報表失敗：' + (e && e.message ? e.message : e)); }
     finally {
       if (_btn) { _btn.disabled = false; _btn.textContent = _origText; }
