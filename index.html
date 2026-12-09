@@ -875,6 +875,31 @@
         </div>
       </div>
     </div>
+    <div class="form-group" id="petRow2" style="display:none;">
+      <div style="display:flex;gap:10px;align-items:flex-end;">
+        <div style="flex:1;">
+          <label>寵物種類（第 2 種）</label>
+          <select id="petType2">
+            <option value="犬">🐶 犬</option>
+            <option value="貓">🐱 貓</option>
+          </select>
+        </div>
+        <div style="flex:1;">
+          <label>隻數</label>
+          <select id="petCount2">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </div>
+        <button type="button" onclick="removePetRow2()" title="移除第 2 種寵物" style="flex-shrink:0;padding:9px 12px;border:1.5px solid #fca5a5;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:14px;cursor:pointer;">✕</button>
+      </div>
+    </div>
+    <div class="form-group" id="petAddTypeWrap">
+      <button type="button" onclick="addPetRow2()" style="padding:7px 14px;border:1.5px dashed var(--border);border-radius:8px;background:#f8fafc;color:var(--primary);font-size:13px;font-weight:600;cursor:pointer;">＋ 新增另一種寵物（例：犬＋貓同時帶）</button>
+    </div>
     <div class="form-group">
       <label>備註（運送方式等）</label>
       <input type="text" id="petNote" placeholder="例：寵物推車、籠子尺寸、特殊狀況">
@@ -2423,7 +2448,15 @@ function persistPets() {
   catch(e) { try { localStorage.removeItem('phPetRegs'); } catch(_){} }
 }
 function getVoyagePets(voyageId) { return petRegs.filter(r => r.voyageId === voyageId); }
-function getVoyagePetCount(voyageId) { return getVoyagePets(voyageId).reduce((s,r) => s + (Number(r.petCount) || 0), 0); }
+// 一筆登記可有兩種寵物（例：犬 2＋貓 1），合計隻數 = petCount + petCount2
+function petTotal(r) { return (Number(r.petCount) || 0) + (Number(r.petCount2) || 0); }
+function petTypeLabel(r) {
+  const icon = t => (t === '貓' ? '🐱 貓' : '🐶 犬');
+  let s = `${icon(r.petType)}×${Number(r.petCount) || 1}`;
+  if (r.petType2 && Number(r.petCount2) > 0) s += `＋${icon(r.petType2)}×${Number(r.petCount2)}`;
+  return s;
+}
+function getVoyagePetCount(voyageId) { return getVoyagePets(voyageId).reduce((s,r) => s + petTotal(r), 0); }
 function genPetId() { return 'pet' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function genPetSerial(voyageId) {
   const v = SCHEDULE.find(x => x.id === voyageId);
@@ -2543,12 +2576,12 @@ function buildPetCard(v) {
         <span class="reg-main">
           <strong>${esc(r.name || '（未填稱呼）')}</strong>
           <span style="color:var(--text-muted); font-size:12px;">
-            ${r.tripGroup ? '<span title="去回程一組" style="color:#7c3aed;">🔄</span> ' : ''}${r.serial ? `<span style="color:var(--primary);font-weight:700;">${esc(r.serial)}</span>　` : ''}${r.petType === '貓' ? '🐱 貓' : '🐶 犬'}×${Number(r.petCount)||1}${r.bookingCode ? `　訂位:${esc(r.bookingCode)}` : ''}　登記:${esc(r.staff || '—')}
+            ${r.tripGroup ? '<span title="去回程一組" style="color:#7c3aed;">🔄</span> ' : ''}${r.serial ? `<span style="color:var(--primary);font-weight:700;">${esc(r.serial)}</span>　` : ''}${petTypeLabel(r)}${r.bookingCode ? `　訂位:${esc(r.bookingCode)}` : ''}　登記:${esc(r.staff || '—')}
             ${r.note ? '　' + esc(r.note) : ''}
             ${(() => { const pt = petPairedInfo(r); return pt ? `<br><span style="color:#7c3aed;font-size:11px;">🔄 ${pt.kind}：${pt.label}</span>` : ''; })()}
           </span>
         </span>
-        <span class="reg-count">${Number(r.petCount)||1}</span>
+        <span class="reg-count">${petTotal(r)||1}</span>
         ${canWrite() ? `<button class="btn-edit" title="編輯此筆" onclick="editPet('${r.id}')">✏️</button>
         <button class="btn-del" title="刪除此筆" onclick="deletePet('${r.id}')">×</button>` : ''}
       </div>
@@ -2605,6 +2638,20 @@ function populatePetReturnVoyages(outboundId) {
     : '<option value="">（找不到回程航班）</option>';
 }
 
+// 第 2 種寵物列（例：帶犬又帶貓）
+function addPetRow2() {
+  document.getElementById('petRow2').style.display = '';
+  document.getElementById('petAddTypeWrap').style.display = 'none';
+  // 預設帶入與第 1 種不同的種類
+  const t1 = document.getElementById('petType').value;
+  document.getElementById('petType2').value = (t1 === '貓') ? '犬' : '貓';
+  document.getElementById('petCount2').value = '1';
+}
+function removePetRow2() {
+  document.getElementById('petRow2').style.display = 'none';
+  document.getElementById('petAddTypeWrap').style.display = '';
+}
+
 function togglePetRoundTrip() {
   const on = document.getElementById('petRoundTrip').checked;
   document.getElementById('petReturnVoyage').style.display = on ? '' : 'none';
@@ -2635,6 +2682,7 @@ function openPetModal(voyageId) {
   document.getElementById('petBooking').value = '';
   document.getElementById('petType').value = '犬';
   document.getElementById('petCount').value = '1';
+  removePetRow2();
   document.getElementById('petNote').value = '';
   document.getElementById('pet_cl_n1').checked = false;
   document.getElementById('petOffice').value = getUserOffice() || 'ksn';
@@ -2673,6 +2721,14 @@ function editPet(petId) {
   document.getElementById('petBooking').value = r.bookingCode || '';
   document.getElementById('petType').value = (r.petType === '貓') ? '貓' : '犬';
   document.getElementById('petCount').value = String(Math.min(5, Math.max(1, Number(r.petCount) || 1)));
+  if (r.petType2 && Number(r.petCount2) > 0) {
+    document.getElementById('petRow2').style.display = '';
+    document.getElementById('petAddTypeWrap').style.display = 'none';
+    document.getElementById('petType2').value = (r.petType2 === '貓') ? '貓' : '犬';
+    document.getElementById('petCount2').value = String(Math.min(5, Math.max(1, Number(r.petCount2) || 1)));
+  } else {
+    removePetRow2();
+  }
   document.getElementById('petNote').value = r.note || '';
   document.getElementById('pet_cl_n1').checked = !!r.n1;
   document.getElementById('petOffice').value = r.office || 'ksn';
@@ -2691,10 +2747,20 @@ async function submitPet() {
   if (!name) { alert('請填寫旅客稱呼（姓氏＋稱謂，例：王先生）'); return; }
   if (petCount < 1) { alert('隻數至少 1 隻'); return; }
 
+  // 第 2 種寵物（選填）：有展開才算
+  const row2On = document.getElementById('petRow2').style.display !== 'none';
+  const petType2  = row2On ? document.getElementById('petType2').value : '';
+  const petCount2 = row2On ? (parseInt(document.getElementById('petCount2').value) || 0) : 0;
+  if (row2On && petType2 === document.getElementById('petType').value) {
+    alert('第 2 種寵物與第 1 種相同，請直接調整第 1 種的隻數，或按 ✕ 移除第 2 種');
+    return;
+  }
+  const totalCount = petCount + petCount2;
+
   // 軟性上限：超過 20 隻先確認，但不擋（實務上超過也會收）
   const cur = getVoyagePetCount(currentPetVoyageId);
-  const prev = editingPetId ? (Number((petRegs.find(r => r.id === editingPetId) || {}).petCount) || 0) : 0;
-  const after = cur - prev + petCount;
+  const prev = editingPetId ? petTotal(petRegs.find(r => r.id === editingPetId) || {}) : 0;
+  const after = cur - prev + totalCount;
   if (after > PET_SOFT_CAP) {
     if (!confirm(`此航次寵物將達 ${after} 隻，超過建議上限 ${PET_SOFT_CAP} 隻。\n（規定一人限帶一隻，請留意船上空間）\n確定要登記嗎？`)) return;
   }
@@ -2706,6 +2772,8 @@ async function submitPet() {
     bookingCode: document.getElementById('petBooking').value.trim(),
     petType:     document.getElementById('petType').value,
     petCount,
+    petType2,
+    petCount2,
     staff:       getUserName(),
     note:        document.getElementById('petNote').value.trim(),
     n1:          document.getElementById('pet_cl_n1').checked,
@@ -2726,13 +2794,13 @@ async function submitPet() {
     let pairedReg = null;
     if (orig?.tripGroup) {
       const paired = petRegs.find(r => r.tripGroup === orig.tripGroup && r.id !== editingPetId);
-      if (paired) pairedReg = { ...paired, name: base.name, bookingCode: base.bookingCode, petType: base.petType, petCount: base.petCount, note: base.note, n1: base.n1 };
+      if (paired) pairedReg = { ...paired, name: base.name, bookingCode: base.bookingCode, petType: base.petType, petCount: base.petCount, petType2: base.petType2, petCount2: base.petCount2, note: base.note, n1: base.n1 };
     }
     // 配對那筆的航次也檢查建議上限（軟性：超過先確認，不擋）
     if (pairedReg) {
       const pCur  = getVoyagePetCount(pairedReg.voyageId);
-      const pPrev = Number((petRegs.find(r => r.id === pairedReg.id) || {}).petCount) || 0;
-      const pAfter = pCur - pPrev + petCount;
+      const pPrev = petTotal(petRegs.find(r => r.id === pairedReg.id) || {});
+      const pAfter = pCur - pPrev + totalCount;
       if (pAfter > PET_SOFT_CAP) {
         if (!confirm(`另一趟（${pairedReg.voyageId}）寵物將達 ${pAfter} 隻，超過建議上限 ${PET_SOFT_CAP} 隻。\n確定要一起修改嗎？`)) return;
       }
@@ -2782,7 +2850,7 @@ async function submitPet() {
     if (!returnId) { alert('請選擇回程航次'); return; }
     if (returnId === base.voyageId) { alert('回程航次不能與去程相同'); return; }
     if (voyageCancelled(returnId)) { alert('回程航次已停航，無法登記'); return; }
-    const retAfter = getVoyagePetCount(returnId) + petCount;
+    const retAfter = getVoyagePetCount(returnId) + totalCount;
     if (retAfter > PET_SOFT_CAP) {
       if (!confirm(`回程航次寵物將達 ${retAfter} 隻，超過建議上限 ${PET_SOFT_CAP} 隻。\n（規定一人限帶一隻，請留意船上空間）\n確定要登記嗎？`)) return;
     }
@@ -2914,11 +2982,11 @@ function buildPetMonthReport_() {
   let totalAll = 0, totalDog = 0, totalCat = 0, totalKsn = 0, totalPkh = 0, overCount = 0;
   monthVoyages.forEach(v => {
     const regs = getVoyagePets(v.id);
-    const dog  = regs.filter(r => r.petType !== '貓').reduce((s,r)=>s+(Number(r.petCount)||0),0);
-    const cat  = regs.filter(r => r.petType === '貓').reduce((s,r)=>s+(Number(r.petCount)||0),0);
+    const dog  = regs.reduce((s,r)=> s + (r.petType !== '貓' ? (Number(r.petCount)||0) : 0) + (r.petType2 === '犬' ? (Number(r.petCount2)||0) : 0), 0);
+    const cat  = regs.reduce((s,r)=> s + (r.petType === '貓' ? (Number(r.petCount)||0) : 0) + (r.petType2 === '貓' ? (Number(r.petCount2)||0) : 0), 0);
     const tot  = dog + cat;
-    const ksn  = regs.filter(r=>r.office==='ksn').reduce((s,r)=>s+(Number(r.petCount)||0),0);
-    const pkh  = regs.filter(r=>r.office==='pkh').reduce((s,r)=>s+(Number(r.petCount)||0),0);
+    const ksn  = regs.filter(r=>r.office==='ksn').reduce((s,r)=>s+petTotal(r),0);
+    const pkh  = regs.filter(r=>r.office==='pkh').reduce((s,r)=>s+petTotal(r),0);
     const status = tot >= PET_SOFT_CAP ? `超過建議上限(${PET_SOFT_CAP})` : tot > 0 ? '正常' : '—';
     totalAll += tot; totalDog += dog; totalCat += cat; totalKsn += ksn; totalPkh += pkh;
     if (tot >= PET_SOFT_CAP) overCount++;
@@ -2958,7 +3026,11 @@ function buildPetMonthReport_() {
       r.createdAt ? new Date(r.createdAt).toLocaleString('zh-TW') : '',
       v.date, v.departTime, routeLabel(v.route),
       r.office === 'ksn' ? '高雄售票處' : '馬公售票處',
-      r.name||'', r.bookingCode||'', r.petType||'', Number(r.petCount)||0, r.staff||'', r.note||'', r.serial||''
+      r.name||'', r.bookingCode||'',
+      (r.petType2 && Number(r.petCount2) > 0)
+        ? `${r.petType||''}${Number(r.petCount)||0}＋${r.petType2}${Number(r.petCount2)}`
+        : (r.petType||''),
+      petTotal(r), r.staff||'', r.note||'', r.serial||''
     ]);
   });
   if (monthRegs.length === 0) detailData.push(['（本月尚無寵物登記資料）']);
@@ -3100,7 +3172,7 @@ const FIELD_LABELS = {
   voyageId:'航次', office:'單位', selfCount:'自主台數', sepCount:'人車分離台數',
   typeSelf:'自主輪椅類型', typeSep:'人車分離輪椅類型', name:'姓名/聯絡人', companion:'陪伴者', simpleWc:'需借用輪椅',
   staff:'登記人員', serial:'序號', note:'備註', createdAt:'建立時間', clTime:'海巡通關時間',
-  bookingCode:'訂位代碼', petType:'寵物種類', petCount:'寵物隻數',
+  bookingCode:'訂位代碼', petType:'寵物種類', petCount:'寵物隻數', petType2:'寵物種類2', petCount2:'寵物隻數2',
   n1:'通知票務群組', n2:'通知旅服所', n3:'海巡通關', n4:'告知負責人', n5:'通知客貨運群組', n6:'向搭乘非無障礙艙等旅客說明搭乘注意事項',
 };
 const ACTION_LABELS = { add:'新增', edit:'修改', delete:'刪除', login:'登入', logout:'登出',
