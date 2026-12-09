@@ -2506,6 +2506,19 @@ async function addPetRemote(reg) {
   }
 }
 
+// 找寵物去回程綁定的另一趟，回傳 { label, kind } 或 null（寵物筆數少，直接全表找即可）
+function petPairedInfo(r) {
+  if (!r || !r.tripGroup) return null;
+  const paired = petRegs.find(x => x.tripGroup === r.tripGroup && x.id !== r.id);
+  if (!paired) return null;
+  const pv = SCHEDULE.find(x => x.id === paired.voyageId);
+  if (!pv) return null;
+  const rv = SCHEDULE.find(x => x.id === r.voyageId);
+  let kind = '回程航班';
+  if (rv) kind = ((pv.date + pv.departTime) >= (rv.date + rv.departTime)) ? '回程航班' : '去程航班';
+  return { label: `${pv.date} ${pv.departTime}　${routeLabel(pv.route)}`, kind };
+}
+
 function buildPetCard(v) {
   const count        = getVoyagePetCount(v.id);
   const cancelled    = voyageCancelled(v.id);
@@ -2530,8 +2543,9 @@ function buildPetCard(v) {
         <span class="reg-main">
           <strong>${esc(r.name || '（未填稱呼）')}</strong>
           <span style="color:var(--text-muted); font-size:12px;">
-            ${r.serial ? `<span style="color:var(--primary);font-weight:700;">${esc(r.serial)}</span>　` : ''}${r.petType === '貓' ? '🐱 貓' : '🐶 犬'}×${Number(r.petCount)||1}${r.bookingCode ? `　訂位:${esc(r.bookingCode)}` : ''}　登記:${esc(r.staff || '—')}
+            ${r.tripGroup ? '<span title="去回程一組" style="color:#7c3aed;">🔄</span> ' : ''}${r.serial ? `<span style="color:var(--primary);font-weight:700;">${esc(r.serial)}</span>　` : ''}${r.petType === '貓' ? '🐱 貓' : '🐶 犬'}×${Number(r.petCount)||1}${r.bookingCode ? `　訂位:${esc(r.bookingCode)}` : ''}　登記:${esc(r.staff || '—')}
             ${r.note ? '　' + esc(r.note) : ''}
+            ${(() => { const pt = petPairedInfo(r); return pt ? `<br><span style="color:#7c3aed;font-size:11px;">🔄 ${pt.kind}：${pt.label}</span>` : ''; })()}
           </span>
         </span>
         <span class="reg-count">${Number(r.petCount)||1}</span>
@@ -2706,17 +2720,44 @@ async function submitPet() {
       serial:    orig?.serial || '',
       staff:     orig?.staff || getUserName(),
       createdAt: orig?.createdAt || base.createdAt,
+      tripGroup: orig?.tripGroup || '',
     };
+    // 去回程一組：找配對的另一筆，同步共用欄位（保留它自己的航次/序號/單位/登記人員）
+    let pairedReg = null;
+    if (orig?.tripGroup) {
+      const paired = petRegs.find(r => r.tripGroup === orig.tripGroup && r.id !== editingPetId);
+      if (paired) pairedReg = { ...paired, name: base.name, bookingCode: base.bookingCode, petType: base.petType, petCount: base.petCount, note: base.note, n1: base.n1 };
+    }
+    // 配對那筆的航次也檢查建議上限（軟性：超過先確認，不擋）
+    if (pairedReg) {
+      const pCur  = getVoyagePetCount(pairedReg.voyageId);
+      const pPrev = Number((petRegs.find(r => r.id === pairedReg.id) || {}).petCount) || 0;
+      const pAfter = pCur - pPrev + petCount;
+      if (pAfter > PET_SOFT_CAP) {
+        if (!confirm(`另一趟（${pairedReg.voyageId}）寵物將達 ${pAfter} 隻，超過建議上限 ${PET_SOFT_CAP} 隻。\n確定要一起修改嗎？`)) return;
+      }
+    }
     const backup = orig ? { ...orig } : null;
+    const pairedBackup = pairedReg ? { ...petRegs.find(r => r.id === pairedReg.id) } : null;
     const idx = petRegs.findIndex(r => r.id === editingPetId);
     if (idx !== -1) petRegs[idx] = reg; else petRegs.push(reg);
     markPendingWrite(reg.id);
+    if (pairedReg) {
+      const pIdx = petRegs.findIndex(r => r.id === pairedReg.id);
+      if (pIdx !== -1) petRegs[pIdx] = pairedReg;
+      markPendingWrite(pairedReg.id);
+    }
     persistPets();
     closePetModal();
     renderVoyages();
     setSyncStatus('syncing');
     try {
-      await apiPost({ action: 'updatePet', ...reg });
+      if (pairedReg) {
+        // 去回程一組：原子更新兩筆，一起成功或一起不改
+        await apiPost({ action: 'updatePetPair', a: reg, b: pairedReg });
+      } else {
+        await apiPost({ action: 'updatePet', ...reg });
+      }
       setSyncStatus('ok');
       fetchPets(true);
     } catch(e) {
@@ -2724,6 +2765,11 @@ async function submitPet() {
       clearPending(reg.id);
       const jx = petRegs.findIndex(r => r.id === reg.id);
       if (jx !== -1 && backup) petRegs[jx] = backup;
+      if (pairedReg) {
+        clearPending(pairedReg.id);
+        const px = petRegs.findIndex(r => r.id === pairedReg.id);
+        if (px !== -1 && pairedBackup) petRegs[px] = pairedBackup;
+      }
       persistPets();
       renderVoyages();
       setSyncStatus('error', '儲存失敗');
@@ -2740,8 +2786,9 @@ async function submitPet() {
     if (retAfter > PET_SOFT_CAP) {
       if (!confirm(`回程航次寵物將達 ${retAfter} 隻，超過建議上限 ${PET_SOFT_CAP} 隻。\n（規定一人限帶一隻，請留意船上空間）\n確定要登記嗎？`)) return;
     }
-    const outbound = { ...base, id: genPetId(), serial: genPetSerial(base.voyageId) };
-    const ret      = { ...base, id: genPetId(), voyageId: returnId, serial: genPetSerial(returnId) };
+    const tg = genPetId();   // 去回程共用的組別（綁定後編輯/刪除會同步）
+    const outbound = { ...base, id: genPetId(), serial: genPetSerial(base.voyageId), tripGroup: tg };
+    const ret      = { ...base, id: genPetId(), voyageId: returnId, serial: genPetSerial(returnId), tripGroup: tg };
     closePetModal();
     // 樂觀更新：兩筆一起加入本機，立即重繪
     petRegs.push(outbound, ret);
@@ -2772,10 +2819,37 @@ async function submitPet() {
 
 async function deletePet(petId) {
   if (!canWrite()) return;
-  if (!confirm('確定要刪除此筆寵物登記？')) return;
   if (!API_URL) { alert('系統未設定後端，無法刪除'); return; }
-  const backup = petRegs.find(r => r.id === petId);
-  petRegs = petRegs.filter(r => r.id !== petId);
+  const r = petRegs.find(x => x.id === petId);
+  const paired = (r && r.tripGroup) ? petRegs.find(x => x.tripGroup === r.tripGroup && x.id !== petId) : null;
+  if (paired) {
+    if (!confirm('此筆為去回程的一組（去程＋回程）。\n刪除會同時移除去程與回程兩筆，確定嗎？')) return;
+    // 原子刪除兩筆，避免只刪一半
+    const backup = petRegs.filter(x => x.id === petId || x.id === paired.id);
+    petRegs = petRegs.filter(x => x.id !== petId && x.id !== paired.id);
+    markPendingDelete(petId); markPendingDelete(paired.id);
+    persistPets();
+    renderVoyages();
+    setSyncStatus('syncing');
+    try {
+      await apiPost({ action: 'deletePetPair', id1: petId, id2: paired.id });
+      setSyncStatus('ok');
+      fetchPets(true);
+    } catch(e) {
+      if (e.message === 'AUTH') return;
+      clearPending(petId); clearPending(paired.id);
+      backup.forEach(b => petRegs.push(b));
+      persistPets();
+      renderVoyages();
+      setSyncStatus('error', '刪除失敗');
+      alert('刪除失敗：' + e.message);
+      await fetchPets();
+    }
+    return;
+  }
+  if (!confirm('確定要刪除此筆寵物登記？')) return;
+  const backup = petRegs.find(x => x.id === petId);
+  petRegs = petRegs.filter(x => x.id !== petId);
   markPendingDelete(petId);
   persistPets();
   renderVoyages();
