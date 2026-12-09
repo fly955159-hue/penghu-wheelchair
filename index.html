@@ -879,6 +879,14 @@
       <label>備註（運送方式等）</label>
       <input type="text" id="petNote" placeholder="例：寵物推車、籠子尺寸、特殊狀況">
     </div>
+    <div class="form-group" id="petRoundTripGroup">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+        <input type="checkbox" id="petRoundTrip" onchange="togglePetRoundTrip()" style="width:16px;height:16px;accent-color:var(--primary);">
+        <span>🔄 同時登記回程（同一旅客來回，寵物資訊相同）</span>
+      </label>
+      <select id="petReturnVoyage" onchange="updatePetReturnHint()" style="display:none;width:100%;margin-top:8px;padding:9px;border:1.5px solid var(--border);border-radius:8px;font-size:14px;"></select>
+      <div id="petReturnHint" style="display:none;font-size:12px;color:#6b7280;margin-top:5px;"></div>
+    </div>
     <div class="form-group">
       <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; cursor:pointer; font-weight:400;">
         <input type="checkbox" id="pet_cl_n1" style="width:16px;height:16px;accent-color:var(--primary);flex-shrink:0;margin-top:2px;">
@@ -2568,6 +2576,35 @@ function buildPetCard(v) {
   return card;
 }
 
+// 填入寵物回程航次下拉（反向航線、日期 >= 去程；與輪椅的 populateReturnVoyages 同邏輯）
+function populatePetReturnVoyages(outboundId) {
+  const out = SCHEDULE.find(x => x.id === outboundId);
+  const sel = document.getElementById('petReturnVoyage');
+  if (!out) { sel.innerHTML = ''; return; }
+  const wantRoute = out.route === 'KSN→PKH' ? 'PKH→KSN' : 'KSN→PKH';
+  const cands = SCHEDULE
+    .filter(v => v.route === wantRoute && v.date >= out.date && v.id !== outboundId)
+    .sort((a, b) => (a.date + a.departTime).localeCompare(b.date + b.departTime))
+    .slice(0, 60);
+  sel.innerHTML = cands.length
+    ? cands.map(v => `<option value="${v.id}">${v.date} ${v.departTime}　${routeLabel(v.route)}</option>`).join('')
+    : '<option value="">（找不到回程航班）</option>';
+}
+
+function togglePetRoundTrip() {
+  const on = document.getElementById('petRoundTrip').checked;
+  document.getElementById('petReturnVoyage').style.display = on ? '' : 'none';
+  document.getElementById('petReturnHint').style.display = on ? '' : 'none';
+  if (on) updatePetReturnHint();
+}
+
+function updatePetReturnHint() {
+  const v = SCHEDULE.find(x => x.id === document.getElementById('petReturnVoyage').value);
+  const hint = document.getElementById('petReturnHint');
+  if (!v) { hint.textContent = ''; return; }
+  hint.textContent = `回程目前：${getVoyagePetCount(v.id)}/${PET_SOFT_CAP} 隻（建議上限）`;
+}
+
 function openPetModal(voyageId) {
   if (!canWrite()) return;
   if (voyageCancelled(voyageId)) { alert('此航次已停航' + (voyageCancelReason(voyageId) ? '（' + voyageCancelReason(voyageId) + '）' : '') + '，無法新增登記'); return; }
@@ -2590,6 +2627,12 @@ function openPetModal(voyageId) {
   const off = getUserOffice();
   document.getElementById('petOffice').disabled = (off === 'ksn' || off === 'pkh');
   document.getElementById('petStaffDisplay').textContent = '👤 ' + (getUserName() || '—');
+  // 回程選項：新增時顯示、預設不勾
+  document.getElementById('petRoundTripGroup').style.display = '';
+  document.getElementById('petRoundTrip').checked = false;
+  document.getElementById('petReturnVoyage').style.display = 'none';
+  document.getElementById('petReturnHint').style.display = 'none';
+  populatePetReturnVoyages(voyageId);
   document.getElementById('petModalOverlay').classList.add('open');
 }
 
@@ -2622,6 +2665,8 @@ function editPet(petId) {
   const off = getUserOffice();
   document.getElementById('petOffice').disabled = (off === 'ksn' || off === 'pkh');
   document.getElementById('petStaffDisplay').textContent = '👤 ' + (r.staff || getUserName() || '—');
+  // 編輯模式不提供回程選項（去回程是兩筆獨立登記，各自編輯）
+  document.getElementById('petRoundTripGroup').style.display = 'none';
   document.getElementById('petModalOverlay').classList.add('open');
 }
 
@@ -2683,6 +2728,39 @@ async function submitPet() {
       renderVoyages();
       setSyncStatus('error', '儲存失敗');
       alert('儲存失敗：' + e.message);
+      await fetchPets();
+    }
+  } else if (document.getElementById('petRoundTrip').checked) {
+    // 去回程一組：回程自動帶入與去程相同的資訊，各自產生序號，一次原子寫入
+    const returnId = document.getElementById('petReturnVoyage').value;
+    if (!returnId) { alert('請選擇回程航次'); return; }
+    if (returnId === base.voyageId) { alert('回程航次不能與去程相同'); return; }
+    if (voyageCancelled(returnId)) { alert('回程航次已停航，無法登記'); return; }
+    const retAfter = getVoyagePetCount(returnId) + petCount;
+    if (retAfter > PET_SOFT_CAP) {
+      if (!confirm(`回程航次寵物將達 ${retAfter} 隻，超過建議上限 ${PET_SOFT_CAP} 隻。\n（規定一人限帶一隻，請留意船上空間）\n確定要登記嗎？`)) return;
+    }
+    const outbound = { ...base, id: genPetId(), serial: genPetSerial(base.voyageId) };
+    const ret      = { ...base, id: genPetId(), voyageId: returnId, serial: genPetSerial(returnId) };
+    closePetModal();
+    // 樂觀更新：兩筆一起加入本機，立即重繪
+    petRegs.push(outbound, ret);
+    markPendingWrite(outbound.id); markPendingWrite(ret.id);
+    persistPets();
+    renderVoyages();
+    setSyncStatus('syncing');
+    try {
+      await apiPost({ action: 'addPetPair', outbound, ret });
+      setSyncStatus('ok');
+      fetchPets(true);
+    } catch(e) {
+      if (e.message === 'AUTH') return;
+      clearPending(outbound.id); clearPending(ret.id);
+      petRegs = petRegs.filter(r => r.id !== outbound.id && r.id !== ret.id);
+      persistPets();
+      renderVoyages();
+      setSyncStatus('error', '登記失敗');
+      alert('寵物登記失敗：' + e.message);
       await fetchPets();
     }
   } else {
