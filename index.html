@@ -851,8 +851,8 @@
       <input type="text" id="petName" placeholder="例：王先生、陳小姐">
     </div>
     <div class="form-group">
-      <label>訂位代碼（可留空）</label>
-      <input type="text" id="petBooking" placeholder="例：AB1234">
+      <label>訂位代碼（8 碼，可留空）</label>
+      <input type="text" id="petBooking" maxlength="8" placeholder="例：AB123456">
     </div>
     <div class="form-group">
       <div style="display:flex;gap:10px;">
@@ -2746,6 +2746,13 @@ async function submitPet() {
   const petCount = parseInt(document.getElementById('petCount').value) || 0;
   if (!name) { alert('請填寫旅客稱呼（姓氏＋稱謂，例：王先生）'); return; }
   if (petCount < 1) { alert('隻數至少 1 隻'); return; }
+
+  // 訂位代碼：可留空，有填就必須是 8 碼
+  const bookingVal = document.getElementById('petBooking').value.trim();
+  if (bookingVal && bookingVal.length !== 8) {
+    alert('訂位代碼須為 8 碼（目前 ' + bookingVal.length + ' 碼），可留空');
+    return;
+  }
 
   // 第 2 種寵物（選填）：有展開才算
   const row2On = document.getElementById('petRow2').style.display !== 'none';
